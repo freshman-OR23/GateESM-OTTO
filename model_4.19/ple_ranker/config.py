@@ -11,13 +11,15 @@ class PLEExperimentConfig:
     eval_cache_dir: Path
     output_dir: Path
 
-    experiment_name: str = "ple419_20k_fixed1k_cache3layer_v1"
-    ple_layers: int = 3
+    experiment_name: str = "ple419_20k_fixed1k_cache5layer_resnorm_v1"
+    ple_layers: int = 5
     num_shared_experts: int = 4
     num_task_experts: int = 2
     expert_hidden_units: tuple[int, ...] = (256, 128)
     tower_hidden_units: tuple[int, ...] = (128, 64)
     dropout: float = 0.10
+    use_residual: bool = True
+    use_layer_norm: bool = True
 
     valid_ratio: float = 0.15
     seed: int = 42

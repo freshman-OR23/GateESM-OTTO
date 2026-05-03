@@ -123,6 +123,8 @@ def run_experiment(config: PLEExperimentConfig) -> dict[str, Any]:
         expert_hidden_units=config.expert_hidden_units,
         tower_hidden_units=config.tower_hidden_units,
         dropout=config.dropout,
+        use_residual=config.use_residual,
+        use_layer_norm=config.use_layer_norm,
     ).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=float(config.learning_rate), weight_decay=float(config.weight_decay))
     task_weights = _task_weight_tensor(device)
