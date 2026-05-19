@@ -62,6 +62,15 @@ def classification_metrics(scores_by_task: dict[str, list[float]], labels_by_tas
     return result
 
 
+def model_task_scores(model, batch: torch.Tensor, task: str) -> torch.Tensor:
+    task_idx = TASK_TO_ID[task]
+    task_ids = torch.full((batch.shape[0],), task_idx, dtype=torch.long, device=batch.device)
+    outputs = model(batch, task_ids=task_ids)
+    if isinstance(outputs, dict):
+        return outputs["final_probs"][:, task_idx]
+    return torch.sigmoid(outputs[:, task_idx])
+
+
 @torch.no_grad()
 def evaluate_sessions(
     model,
@@ -94,8 +103,7 @@ def evaluate_sessions(
             scores: list[np.ndarray] = []
             for start in range(0, features.shape[0], int(batch_rows)):
                 batch = torch.from_numpy(features[start : start + int(batch_rows)]).to(device=device, dtype=torch.float32)
-                logits = model(batch)[:, TASK_TO_ID[task]]
-                scores.append(torch.sigmoid(logits).detach().cpu().numpy())
+                scores.append(model_task_scores(model, batch, task).detach().cpu().numpy())
             task_scores = np.concatenate(scores, axis=0)
             order = np.argsort(-task_scores)
             predictions[session_id][task] = [int(aid) for aid in candidate_aids[order].tolist()]
@@ -123,6 +131,60 @@ def masked_bce_loss(logits: torch.Tensor, task_ids: torch.Tensor, labels: torch.
     losses = F.binary_cross_entropy_with_logits(selected_logits, labels, reduction="none")
     weights = task_weights[task_ids]
     return torch.mean(losses * weights)
+
+
+def _masked_probability_bce(probs: torch.Tensor, task_ids: torch.Tensor, labels: torch.Tensor, task_weights: torch.Tensor) -> torch.Tensor:
+    row_idx = torch.arange(probs.shape[0], device=probs.device)
+    selected_probs = torch.clamp(probs[row_idx, task_ids], 1e-7, 1.0 - 1e-7)
+    losses = F.binary_cross_entropy(selected_probs, labels, reduction="none")
+    weights = task_weights[task_ids]
+    return torch.mean(losses * weights)
+
+
+def masked_esm2_loss(
+    outputs: dict[str, Any],
+    task_ids: torch.Tensor,
+    labels: torch.Tensor,
+    task_weights: torch.Tensor,
+    lambda_direct: float = 0.1,
+    lambda_path: float = 0.2,
+) -> torch.Tensor:
+    # 主损失使用最终融合概率；辅助损失分别约束 direct head 和 path head，降低依赖链路塌缩风险。
+    main_loss = _masked_probability_bce(outputs["final_probs"], task_ids, labels, task_weights)
+    direct_loss = _masked_probability_bce(outputs["direct_probs"], task_ids, labels, task_weights)
+    path_loss = _masked_probability_bce(outputs["path_probs"], task_ids, labels, task_weights)
+    return main_loss + float(lambda_direct) * direct_loss + float(lambda_path) * path_loss
+
+
+def pairwise_rank_loss(
+    probs: torch.Tensor,
+    task_ids: torch.Tensor,
+    labels: torch.Tensor,
+    task_weights: torch.Tensor,
+    group_ids: torch.Tensor,
+    max_pairs_per_group: int = 64,
+) -> torch.Tensor:
+    row_idx = torch.arange(probs.shape[0], device=probs.device)
+    scores = torch.clamp(probs[row_idx, task_ids], 1e-7, 1.0 - 1e-7)
+    logits = torch.logit(scores)
+    losses: list[torch.Tensor] = []
+    max_pairs = max(int(max_pairs_per_group), 1)
+    for group_id in torch.unique(group_ids.detach()):
+        group_mask = group_ids == group_id
+        pos_idx = torch.nonzero(group_mask & (labels > 0.5), as_tuple=False).flatten()
+        neg_idx = torch.nonzero(group_mask & (labels <= 0.5), as_tuple=False).flatten()
+        if pos_idx.numel() == 0 or neg_idx.numel() == 0:
+            continue
+        if pos_idx.numel() * neg_idx.numel() > max_pairs:
+            pos_idx = pos_idx[: min(pos_idx.numel(), max_pairs)]
+            neg_keep = max(1, max_pairs // max(int(pos_idx.numel()), 1))
+            neg_idx = neg_idx[: min(neg_idx.numel(), neg_keep)]
+        diffs = logits[pos_idx].unsqueeze(1) - logits[neg_idx].unsqueeze(0)
+        task_weight = task_weights[task_ids[pos_idx[0]]]
+        losses.append(F.softplus(-diffs).mean() * task_weight)
+    if not losses:
+        return probs.sum() * 0.0
+    return torch.stack(losses).mean()
 
 
 def save_prediction_csv(path: Path, predictions: dict[int, dict[str, list[int]]], labels_by_session: dict[int, dict[str, list[int]]]) -> None:

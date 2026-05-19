@@ -1,0 +1,6 @@
+numpy>=1.26
+scikit-learn>=1.4
+torch>=2.0
+gensim>=4.3
+orjson>=3.10
+lightgbm>=4.3

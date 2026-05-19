@@ -1,20 +1,25 @@
-# 原始数据与提交文件
+# 原始数据
 train.jsonl
 test.jsonl
 sample_submission.csv
 *.zip
 *.baiduyun.uploading.cfg
 
-# 大规模实验产物
+# 训练缓存与大规模产物
 outputs/
-model_4.2/outputs/
-model_4.14/outputs/
-model_4.19/outputs/
 artifacts/
 covisit_artifacts/
 ytdnn_fulltrain_exvalid_v1/
+model_4.2/outputs/
+model_4.14/outputs/
+model_4.19/outputs/
+model_4.19/cache_experiments/
+model_4.19/shared_artifacts/
+model_4.19/otto_baseline419/
+model_4.19/otto_baseline419_v2/
+model_4.19/ple_ranker/__pycache__/
 
-# 缓存、模型、数组与中间表
+# Python 缓存与二进制中间产物
 __pycache__/
 *.py[cod]
 *.pyo
@@ -26,22 +31,12 @@ __pycache__/
 *.pth
 *.model
 *.cbm
-*.csv
-*.jsonl
 *.log
 *.pid
 
-# IDE 与系统文件
+# IDE / 系统文件
 .idea/
 .vscode/
 .DS_Store
 Thumbs.db
 
-# PLE 实验只跟踪代码、配置模板和文档；运行产物默认忽略
-!model_4.19/ple_ranker/
-!model_4.19/ple_ranker/**
-model_4.19/ple_ranker/__pycache__/
-model_4.19/ple_ranker/**/*.py[cod]
-!model_4.19/run_ple_ranker.py
-!docs/
-!docs/**/*.md
